@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHmac } from 'node:crypto'
 
 const hour = 3600000
-export function createStore(path, secret, maxRequests = 30, clock = Date.now, evaluation = false) {
+export function createStore(path, secret, maxRequests = 30, clock = Date.now, evaluation = false, monthly = false) {
   const db = new DatabaseSync(path)
   db.exec(
     'PRAGMA secure_delete=ON; PRAGMA busy_timeout=1000; CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, visitor TEXT, session TEXT, at INTEGER, question TEXT); CREATE INDEX IF NOT EXISTS recent ON activity(at); CREATE TABLE IF NOT EXISTS quota (id INTEGER PRIMARY KEY, used INTEGER); INSERT OR IGNORE INTO quota VALUES (1,0)',
@@ -18,6 +18,11 @@ export function createStore(path, secret, maxRequests = 30, clock = Date.now, ev
     createHmac('sha256', secret)
       .update(kind + id)
       .digest('hex')
+  // One persistent counter per UTC month for the single production instance.
+  // Preview and evaluation keep their separate non-renewing quota.
+  if (monthly)
+    db.exec('CREATE TABLE IF NOT EXISTS production_quota (month TEXT PRIMARY KEY, used INTEGER NOT NULL)')
+  const period = () => new Date(clock()).toISOString().slice(0, 7)
   function expire() {
     const now = clock()
     db.prepare('DELETE FROM activity WHERE at <= ?').run(now - 24 * hour)
@@ -39,7 +44,9 @@ export function createStore(path, secret, maxRequests = 30, clock = Date.now, ev
       clearInterval(timer)
       db.close()
     },
-    ready: () => db.prepare('SELECT used FROM quota WHERE id=1').get()?.used < maxRequests,
+    ready: () => monthly
+      ? (db.prepare('SELECT used FROM production_quota WHERE month=?').get(period())?.used ?? 0) < maxRequests
+      : db.prepare('SELECT used FROM quota WHERE id=1').get()?.used < maxRequests,
     admit(ip, sessionId) {
       const now = clock()
       const visitor = hash('visitor:', ip)
@@ -50,8 +57,10 @@ export function createStore(path, secret, maxRequests = 30, clock = Date.now, ev
         .get(now - 60000, visitor)
       if (minute >= (evaluation ? maxRequests : 10) || day >= (evaluation ? maxRequests : 50))
         return null
-      if (!db.prepare('UPDATE quota SET used=used+1 WHERE id=1 AND used<?').run(maxRequests).changes)
-        return { exhausted: true }
+      const admitted = monthly
+        ? db.prepare('INSERT INTO production_quota(month,used) VALUES (?,1) ON CONFLICT(month) DO UPDATE SET used=used+1 WHERE used<?').run(period(), maxRequests)
+        : db.prepare('UPDATE quota SET used=used+1 WHERE id=1 AND used<?').run(maxRequests)
+      if (!admitted.changes) return { exhausted: true, monthly }
       const id = db
         .prepare('INSERT INTO activity(visitor,session,at) VALUES(?,?,?)')
         .run(visitor, session, now).lastInsertRowid

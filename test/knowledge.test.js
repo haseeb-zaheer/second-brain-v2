@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connect, Index } from '@lancedb/lancedb'
-import { openKnowledge, projectFocus, catalogue, lexicalIndex } from '../src/knowledge.js'
+import { openKnowledge, projectFocus, catalogue, lexicalIndex, releaseNotes } from '../src/knowledge.js'
 import { answerContext } from '../src/providers.js'
 import { project } from '../examples/fixture.js'
 import { createStore } from '../src/store.js'
@@ -18,6 +18,18 @@ test('rare terms outweigh generic overlap and compact product names can carry co
   assert.deepEqual(projectFocus([{ ...project, title: 'CloudDiary' }], 'CloudDiary stores notes.'), [
     'CloudDiary',
   ])
+})
+
+test('only explicitly public release details reach answers and survive catalogue truncation', () => {
+  const note = { title: 'Weather', summary: 'Runs locally.', source: 'hidden' }
+  assert.throws(() => releaseNotes(JSON.stringify([note])))
+  assert.throws(() => releaseNotes(JSON.stringify([{ ...note, visibility: 'private' }])))
+  assert.throws(() => releaseNotes(' '.repeat(4001)))
+  const updates = releaseNotes(JSON.stringify([{ ...note, visibility: 'public' }]))
+  const ctx = answerContext({ question: 'Where?' }, [...updates, { title: 'x'.repeat(22000) }])
+  assert.deepEqual(ctx.publicUpdates, [{ kind: 'update', title: 'Weather', summary: 'Runs locally.' }])
+  assert.deepEqual(ctx.catalogue, [])
+  assert.deepEqual(releaseNotes(), [])
 })
 
 test('general questions retain the verified overview even if search ranked another project first', () => {
@@ -40,6 +52,20 @@ test('general questions retain the verified overview even if search ranked anoth
   assert.ok(context.evidence.length < 8)
   assert.deepEqual(context.catalogue, list)
   assert.ok(Buffer.byteLength(JSON.stringify(context)) <= 21200)
+})
+
+test('production allowance renews at UTC month boundary, independently of visitor and preview limits', () => {
+  let now = Date.UTC(2026, 11, 31, 23, 59)
+  const store = createStore(':memory:', 'test-only', 2, () => now, false, true)
+  assert.ok(store.ready())
+  assert.ok(store.admit('a', 'first').history)
+  assert.ok(store.admit('b', 'second').history)
+  assert.equal(store.admit('c', 'third').exhausted, true)
+  assert.equal(store.ready(), false)
+  now += 60000
+  assert.ok(store.ready())
+  assert.ok(store.admit('c', 'third').history)
+  store.close()
 })
 
 test('catalogue focus excludes model inventions and expires with the guest session', () => {

@@ -61,6 +61,8 @@ export function createChatServer({ secret, store, makeProvider, knowledge, usage
     } catch {
       return json(503, { error: 'Storage unavailable' })
     }
+    if (turn?.exhausted && turn.monthly)
+      return json(429, { error: 'Monthly chat allowance reached', code: 'monthly_quota' })
     if (turn?.exhausted)
       return json(429, { error: 'Preview allowance exhausted', code: 'preview_quota' })
     if (!turn) {

@@ -50,10 +50,12 @@ Each record must carry explicit public provenance for every source path. Verify 
 | `JEV_API_KEY`, `OPENROUTER_API_KEY` | Scope classification and inference credentials |
 | `PORT` | Defaults to 3103 on loopback. Railway supplies the port and enables container networking |
 | `MAX_PREVIEW_TURNS` | Persistent total request ceiling |
+| `MAX_MONTHLY_TURNS` | Optional production ceiling across all visitors. Replaces the preview ceiling and renews at the start of each UTC calendar month. Visitor limits still apply |
+| `PUBLIC_RELEASE_NOTES` | Optional JSON array of reviewed public updates, up to 4,000 bytes. Each object needs a title, summary and visibility set to public. Use for current project links and cross-project facts. Keep private data out of this field |
 | `CHAT_ROUTE` | Default free chat route. Setting `capped` selects a paid model with per-token price limits. Configure a separate provider spending cap |
 | `RAG_USAGE_DIR` | Optional private directory for per-request counts and billing metadata |
 
-Set credentials in the server environment. Run `npm start` with the approved bundle mounted. `npm run verify` also checks a bundle offline using `EMBEDDING_MODEL` as the expected model. Free endpoints can return quota or availability errors. The application does not automatically upgrade to paid chat. Scope checks can incur costs on either route.
+Set credentials in the server environment. Run `npm start` with the approved bundle mounted. `npm run verify` also checks a bundle offline using `EMBEDDING_MODEL` as the expected model. Free endpoints can return quota or availability errors. The application does not automatically upgrade to paid chat. Scope checks can incur costs on either route. Request counts limit traffic. Configure provider billing controls separately.
 
 ## HTTP contract
 
@@ -65,4 +67,4 @@ The browser sends a message to a same-origin portfolio proxy. The proxy supplies
 
 ## Evaluation status
 
-V2 is a preview. Compare both versions using the same approved snapshot and model settings, with new sessions per case and separate reporting of provider failures. Measure first visible text, completion time, usage, factual accuracy, follow-up resolution and privacy. Hosting latency is a separate experiment from the agent comparison. No performance improvement is claimed here.
+V2 serves the portfolio. Compare versions using the same approved snapshot and model settings, with new sessions per case and separate reporting of provider failures. Measure first visible text, completion time, usage, factual accuracy, follow-up resolution and privacy. Hosting latency is a separate experiment from the agent comparison.

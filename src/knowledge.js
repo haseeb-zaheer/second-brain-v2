@@ -59,6 +59,19 @@ export function publicFacts(facts, manifest) {
 }
 
 // The corpus is small. Keep summary coverage when a top-k ranking favours similar project names.
+// Optional editorial updates describe the deployed version, public links and
+// cross-project distinctions that can be lost when individual excerpts are ranked.
+export function releaseNotes(raw = '[]') {
+  if (Buffer.byteLength(raw) > 4000) throw Error('Release notes too large')
+  const rows = JSON.parse(raw)
+  if (!Array.isArray(rows)) throw Error('Invalid release notes')
+  return rows.map(({ title, summary, visibility }) => {
+    if (visibility !== 'public' || typeof title !== 'string' || typeof summary !== 'string' ||
+        !title.trim() || !summary.trim()) throw Error('Invalid public release note')
+    return { kind: 'update', title, summary }
+  })
+}
+
 export function catalogue(records) {
   const entries = []
   for (const kind of ['profile', 'experience', 'project']) {

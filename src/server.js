@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { createChatServer } from './http.js'
-import { openKnowledge } from './knowledge.js'
+import { openKnowledge, releaseNotes } from './knowledge.js'
 import { createStore } from './store.js'
 import { providers, embeddingModel } from './providers.js'
 
@@ -10,8 +10,9 @@ const get = (name) => {
   if (!value) throw Error('Missing setting ' + name)
   return value
 }
-const limit = Number(process.env.MAX_PREVIEW_TURNS ?? 30)
-if (!Number.isSafeInteger(limit) || limit < 1) throw Error('Invalid preview quota')
+const monthly = process.env.MAX_MONTHLY_TURNS !== undefined
+const limit = Number(process.env.MAX_MONTHLY_TURNS ?? process.env.MAX_PREVIEW_TURNS ?? 30)
+if (!Number.isSafeInteger(limit) || limit < 1) throw Error('Invalid request quota')
 const secret = get('BACKEND_API_SECRET')
 const openRouterKey = get('OPENROUTER_API_KEY')
 const jevKey = get('JEV_API_KEY')
@@ -20,8 +21,9 @@ const knowledge = await openKnowledge(get('KNOWLEDGE_DIR'), {
   model: embeddingModel,
   dimensions: 2048,
 })
+const updates = releaseNotes(process.env.PUBLIC_RELEASE_NOTES)
 const evaluation = !process.env.RAILWAY_SERVICE_ID && process.env.LOCAL_EVALUATION === '1'
-const store = createStore(join(get('STATE_DIR'), 'sessions.sqlite'), secret, limit, Date.now, evaluation)
+const store = createStore(join(get('STATE_DIR'), 'sessions.sqlite'), secret, limit, Date.now, evaluation, monthly)
 const server = createChatServer({
   secret,
   store,
@@ -32,7 +34,7 @@ const server = createChatServer({
       openRouterKey,
       jevKey,
       record,
-      catalogue: knowledge.catalogue,
+      catalogue: [...updates, ...knowledge.catalogue],
       capped: process.env.CHAT_ROUTE === 'capped',
     }),
 })
