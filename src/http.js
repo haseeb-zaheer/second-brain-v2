@@ -121,7 +121,12 @@ export function createChatServer({ secret, store, makeProvider, knowledge, usage
         emit('delta', { text: replies[action] })
       } else throw Error('Scope unavailable')
       signal.throwIfAborted()
-      if (action !== 'decline') turn.remember(question, knowledge.focus?.(answer))
+      if (action !== 'decline') {
+        const named = knowledge.focus?.(question) ?? []
+        const mentioned = knowledge.focus?.(answer) ?? []
+        const focus = [...new Set([...named, ...mentioned])].slice(0, 4)
+        turn.remember(question, focus.length || action === 'clarify' ? focus : references.slice(0, 1))
+      }
       emit('done', {
         requestId,
         scopeAction: action,

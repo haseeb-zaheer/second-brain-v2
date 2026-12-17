@@ -4,11 +4,52 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createChatServer } from '../src/http.js'
 import { createStore } from '../src/store.js'
+import { resolveQuery } from '../src/agent.js'
 import { knowledge, makeProvider } from '../examples/fixture.js'
 import { publicFacts, fuse, lookup } from '../src/knowledge.js'
 import { providers, validateScope } from '../src/providers.js'
 
 const secret = randomUUID()
+
+test('a direct fact hit still searches and a follow-up keeps the user-selected subject', async (t) => {
+  const searches = [],
+    topics = []
+  const { call } = await setup(
+    t,
+    {
+      ...makeProvider(),
+      decide: async (q, h, s, refs) => {
+        topics.push(refs)
+        return 'allow'
+      },
+      reply: async (state, canSearch, signal, output) => output('Cloud Diary is a related effort.'),
+    },
+    {
+      ...knowledge,
+      focus: (text) =>
+        text.includes('Rain Ledger')
+          ? ['Rain Ledger']
+          : text.includes('Cloud Diary')
+            ? ['Cloud Diary']
+            : [],
+      async search(q) {
+        searches.push(q)
+        return knowledge.search()
+      },
+    },
+  )
+  const sessionId = randomUUID()
+  for (const message of ['Rain Ledger storage', 'What if sources disagree?'])
+    await (await call({ sessionId, message })).text()
+  assert.equal(searches.length, 2)
+  assert.ok(searches[1].includes('Rain Ledger'))
+  assert.deepEqual(topics[1], ['Rain Ledger', 'Cloud Diary'])
+  assert.equal(
+    resolveQuery('Cloud Diary details', ['Rain Ledger'], ['Rain Ledger'], ['Cloud Diary']),
+    'Cloud Diary details',
+  )
+  assert.match(resolveQuery('And the latter?', ['compare them'], topics[1], []), /Cloud Diary/)
+})
 async function setup(t, provider = makeProvider(), index = knowledge, timeout = 3000) {
   const store = createStore(':memory:', secret)
   const server = createChatServer({

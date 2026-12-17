@@ -48,7 +48,8 @@ export function createStore(path, secret, maxRequests = 30, clock = Date.now, ev
       const { day, minute } = db
         .prepare('SELECT COUNT(*) AS day, SUM(at>?) AS minute FROM activity WHERE visitor=?')
         .get(now - 60000, visitor)
-      if (minute >= (evaluation ? 50 : 10) || day >= (evaluation ? 200 : 50)) return null
+      if (minute >= (evaluation ? maxRequests : 10) || day >= (evaluation ? maxRequests : 50))
+        return null
       if (!db.prepare('UPDATE quota SET used=used+1 WHERE id=1 AND used<?').run(maxRequests).changes)
         return { exhausted: true }
       const id = db
@@ -59,7 +60,7 @@ export function createStore(path, secret, maxRequests = 30, clock = Date.now, ev
           'SELECT question,focus FROM activity WHERE session=? AND question IS NOT NULL ORDER BY id DESC LIMIT 4',
         )
         .all(session)
-      const references = JSON.parse(turns.find((row) => row.focus)?.focus ?? '[]')
+      const references = JSON.parse(turns[0]?.focus ?? '[]')
       const history = turns.reverse().map((row) => row.question)
       return {
         history,

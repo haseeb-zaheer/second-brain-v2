@@ -3,6 +3,14 @@ import { join } from 'node:path'
 import { connect } from '@lancedb/lancedb'
 
 const terms = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}+#]{2,}/gu) ?? [])
+const filler = new Set(
+  'what when where why how who which is do did that the you are has and have with your from about work been for was any can does his this those these its them yours could would tell please they there were'.split(
+    ' ',
+  ),
+)
+function keywords(text) {
+  return [...terms(text)].filter((word) => !filler.has(word) && !['and', 'or', 'not'].includes(word))
+}
 const list = (value) => Array.isArray(value) && value.every((x) => typeof x === 'string')
 const readJSON = async (file) => JSON.parse(await readFile(file, 'utf8'))
 
@@ -63,7 +71,7 @@ export function catalogue(records) {
 }
 
 export function lookup(records, question) {
-  const query = terms(question)
+  const query = keywords(question)
   return records
     .map((record) => {
       const names = [record.title, ...record.aliases]
@@ -71,7 +79,11 @@ export function lookup(records, question) {
         (name) => name.length > 2 && question.toLowerCase().includes(name.toLowerCase()),
       )
       const words = terms([...names, ...record.technologies, record.kind].join(' '))
-      const overlap = [...query].filter((word) => words.has(word)).length
+      const body = terms([record.summary, ...(record.capabilities ?? [])].join(' '))
+      const overlap = query.reduce(
+        (score, word) => score + (words.has(word) ? 2 : body.has(word) ? 0.6 : 0),
+        0,
+      )
       const profile =
         record.kind === 'profile' && /\b(who|haseeb|yourself|background|about you)\b/i.test(question)
       return { record, score: Number(exact) * 8 + overlap + Number(profile) * 5 }
@@ -89,7 +101,10 @@ export function projectFocus(records, answer) {
     .filter((r) => r.kind === 'project')
     .flatMap((r) =>
       [r.title, ...r.aliases]
-        .filter((name) => terms(name).size >= 2 && name.length >= 8)
+        .filter(
+          (name) =>
+            (terms(name).size >= 2 && name.length >= 8) || (name.length >= 6 && /[a-z][A-Z]/.test(name)),
+        )
         .map((name) => ({ title: r.title, at: text.indexOf(name.toLowerCase()), length: name.length }))
         .filter((hit) => hit.at >= 0),
     )
@@ -98,7 +113,8 @@ export function projectFocus(records, answer) {
 }
 
 // Reciprocal rank fusion keeps the two orderings comparable without calibrating raw distances.
-export function fuse(rankings) {
+export function fuse(rankings, question = '') {
+  const query = keywords(question)
   const seen = new Map()
   for (const ranking of rankings)
     ranking.forEach((row, i) => {
@@ -117,7 +133,43 @@ export function fuse(rankings) {
       return n < 3
     })
     .slice(0, 6)
-    .map(({ row }) => ({ title: row.source_title, excerpt: row.text.slice(0, 1300) }))
+    .map(({ row }) => {
+      const text = row.text.toLowerCase()
+      const matches = query
+        .map((w) => text.indexOf(w))
+        .filter((i) => i >= 0)
+        .sort((a, b) => a - b)
+      const focus = matches[Math.floor(matches.length / 2)] ?? 0
+      const start = Math.max(0, Math.min(focus - 450, row.text.length - 1200))
+      return { title: row.source_title, excerpt: row.text.slice(start, start + 1200) }
+    })
+}
+
+// Rank rare technical terms over generic matches. A small static corpus fits in memory.
+export function lexicalIndex(rows) {
+  const frequency = new Map()
+  const documents = rows.map((row) => {
+    const words = terms(row.text)
+    for (const word of words) frequency.set(word, (frequency.get(word) ?? 0) + 1)
+    return { row, words, title: terms(row.source_title) }
+  })
+  return (question) => {
+    const keys = keywords(question)
+    return documents
+      .map(({ row, words, title }) => {
+        let score = 0
+        for (const word of keys) {
+          const weight = Math.log(1 + rows.length / (frequency.get(word) ?? 1))
+          if (words.has(word)) score += weight
+          if (title.has(word)) score += weight * 0.75
+        }
+        return { row, score }
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 14)
+      .map((x) => x.row)
+  }
 }
 
 export async function openKnowledge(root, expected) {
@@ -140,7 +192,7 @@ export async function openKnowledge(root, expected) {
   const columns = ['id', 'entity_id', 'source_title', 'text', ...flags]
   const rows = await table
     .query()
-    .select(['entity_id', 'source_path', ...flags])
+    .select([...columns, 'source_path'])
     .toArray()
   const vector = (await table.schema()).fields.find((f) => f.name === 'vector')
   if (
@@ -156,31 +208,32 @@ export async function openKnowledge(root, expected) {
     )
   )
     throw Error('Invalid index contents')
+  const rank = lexicalIndex(rows)
   return {
     count: rows.length,
     catalogue: catalogue(records),
     focus: (text) => projectFocus(records, text),
     facts: (question) => lookup(records, question),
     async search(question, embed) {
-      const text = [...terms(question)]
-        .filter((x) => !['or', 'and', 'not'].includes(x))
-        .slice(0, 28)
-        .join(' ')
+      const text = keywords(question).slice(0, 28).join(' ')
+      const vectorPromise = embed(question)
       const lexical = text
         ? await table
             .search(text, 'fts')
             .select([...columns, '_score'])
             .limit(16)
             .toArray()
+            .catch(() => [])
         : []
-      const vector = await embed(question)
-      if (!vector) return fuse([lexical])
+      const vector = await vectorPromise
+      const ranks = [rank(question), lexical]
+      if (!vector) return fuse(ranks, question)
       const semantic = await table
         .vectorSearch(vector)
         .select([...columns, '_distance'])
         .limit(16)
         .toArray()
-      return fuse([lexical, semantic])
+      return fuse([...ranks, semantic], question)
     },
   }
 }

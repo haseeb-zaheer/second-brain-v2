@@ -4,10 +4,21 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connect, Index } from '@lancedb/lancedb'
-import { openKnowledge, projectFocus, catalogue } from '../src/knowledge.js'
+import { openKnowledge, projectFocus, catalogue, lexicalIndex } from '../src/knowledge.js'
 import { answerContext } from '../src/providers.js'
 import { project } from '../examples/fixture.js'
 import { createStore } from '../src/store.js'
+
+test('rare terms outweigh generic overlap and compact product names can carry context', () => {
+  const rank = lexicalIndex([
+    { text: 'Review the project', source_title: 'Project' },
+    { text: 'Pressure gauge calibration', source_title: 'Gauge' },
+  ])
+  assert.equal(rank('did you review the calibration gauge?')[0].source_title, 'Gauge')
+  assert.deepEqual(projectFocus([{ ...project, title: 'CloudDiary' }], 'CloudDiary stores notes.'), [
+    'CloudDiary',
+  ])
+})
 
 test('general questions retain the verified overview even if search ranked another project first', () => {
   const other = {

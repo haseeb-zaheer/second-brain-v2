@@ -16,7 +16,7 @@ The demo asks about a fictional rain gauge project. A scripted model requests on
 
 ## What changed from V1?
 
-The [original code sample](https://github.com/haseeb-zaheer/sb-agentic-rag-public) explores a main agent, a project research subagent and specialised tools. V2 keeps an agent for follow-up research and gives it a smaller job. A local lookup chooses likely facts. Questions needing explanation also get an initial document search. The model can ask for one more search before answering.
+The [original code sample](https://github.com/haseeb-zaheer/sb-agentic-rag-public) explores a main agent, a project research subagent and specialised tools. V2 keeps an agent for follow-up research and gives it a smaller job. Every approved question gets both a local fact lookup and a document search. When the evidence is sparse, the model can request one more search before answering.
 
 ```mermaid
 flowchart TD
@@ -25,16 +25,15 @@ flowchart TD
     API --> Gate[Scope check with short session context]
     Gate -->|Clarify or decline| Stream
     Gate -->|Allow| Facts[Look up public facts]
-    Facts -->|Narrative or missing facts| Search[Keyword and vector search]
-    Facts -->|Direct match| Agent[Answer with evidence]
-    Search --> Agent
+    Facts --> Search[Keyword and vector search]
+    Search --> Agent[Answer with evidence]
     Agent -->|One optional follow-up| Search
     Agent --> Stream[Stream answer through proxy]
 ```
 
-- **Two read-only tools.** The graph starts with catalogue lookup. A compact overview of approved profile, role and project summaries helps distinguish similar projects that may fall outside the top search results. The model can request a text search, never a file path, arbitrary query or external URL. Reciprocal rank fusion combines keyword and vector results. If embedding fails, keyword results remain available.
+- **Two read-only tools.** A compact catalogue of approved profile, role and project summaries helps distinguish similar projects. Search combines a ranking that prioritises distinctive terms, full-text matches and vector similarity using reciprocal rank fusion. If embedding fails, both keyword rankings remain available. The model can request a text search. It has no access to file paths, database queries or external URLs.
 - **Bounded work.** Each allowed turn has at most two generation calls, two searches and a 30-second answering deadline. The scope check is separate. A failed scope check stops the request. Once streaming begins, a failed answer ends in an error event.
-- **Memory.** Store recent accepted or clarification questions and matched catalogue titles under a hashed session key. Ignore browser history for answering. Only approved knowledge supplies facts. Session context expires after eight hours. Hashed visitor counters expire after a day. Use a single service instance with a persistent volume.
+- **Memory.** Short follow-ups can use recent questions and the last turn’s catalogue titles. A project explicitly named by the visitor takes priority over an earlier subject. Session context uses a hashed key and expires after eight hours. Hashed visitor counters expire after a day. Browser history is ignored. Only approved knowledge supplies facts. Use a single service instance with a persistent volume.
 - **Limits.** In normal mode a visitor gets up to 10 requests per minute and 50 per day. The entire preview has a persistent request allowance, initially 30 turns, including unsuccessful attempts after admission. A new deployment reuses that counter. It is deliberately unsuitable as an unlimited production allowance.
 
 ## Run with your own knowledge
