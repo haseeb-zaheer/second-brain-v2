@@ -1,0 +1,75 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { connect, Index } from '@lancedb/lancedb'
+import { openKnowledge, projectFocus } from '../src/knowledge.js'
+import { project } from '../examples/fixture.js'
+import { createStore } from '../src/store.js'
+
+test('catalogue focus excludes model inventions and expires with the guest session', () => {
+  let now = 1
+  const store = createStore(':memory:', 'test-only', 25, () => now)
+  const turn = store.admit('a', 'one')
+  const names = projectFocus([project], 'Rain Ledger and some entirely imaginary tool')
+  assert.deepEqual(names, ['Rain Ledger'])
+  turn.remember('What did you build?', names)
+  assert.deepEqual(store.admit('a', 'one').references, names)
+  assert.deepEqual(store.admit('a', 'two').references, [])
+  now += 8 * 3600000
+  assert.deepEqual(store.admit('a', 'one').references, [])
+  store.close()
+})
+
+test('hybrid retrieval against a real offline fixture validates both public sources and vector dimensions', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'sample-index-'))
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }))
+  const dir = join(root, 'lancedb')
+  const db = await connect(dir)
+  const table = await db.createTable('chunks', [
+    {
+      id: '1',
+      entity_id: 'rain',
+      source_path: 'demo',
+      visibility: 'public',
+      include_in_rag: true,
+      runtime_prompt: false,
+      source_title: 'Rain Ledger',
+      text: 'Gauge readings stored in SQLite',
+      vector: [1, 0, 0],
+    },
+  ])
+  await table.createIndex('text', { config: Index.fts() })
+  const pair = { created_at: 'sample-date', corpus_hash: 'fixture' }
+  await writeFile(
+    join(dir, 'manifest.json'),
+    JSON.stringify({
+      ...pair,
+      embedding_model: 'test',
+      embedding_dimensions: 3,
+      embedding_query_input_type: 'query',
+      embedding_document_input_type: 'passage',
+      chunk_count: 1,
+    }),
+  )
+  const entry = {
+    entity_id: 'rain',
+    title: 'Rain Ledger',
+    source_paths: ['demo'],
+    technologies: ['SQLite'],
+    public_provenance: [{ source_path: 'demo', visibility: 'public' }],
+  }
+  await writeFile(
+    join(root, 'structured-facts.json'),
+    JSON.stringify({ ...pair, schema_version: 1, entities: { rain: entry } }),
+  )
+  const conf = { hash: 'fixture', model: 'test', dimensions: 3 }
+  const index = await openKnowledge(root, conf)
+  assert.equal((await index.search('SQLite', async () => [1, 0, 0])).length, 1)
+  assert.equal((await index.search('gauge', async () => null))[0].title, 'Rain Ledger')
+  await assert.rejects(openKnowledge(root, { ...conf, hash: 'other' }))
+  await assert.rejects(openKnowledge(root, { ...conf, dimensions: 2 }))
+  await table.update({ values: { visibility: 'private' } })
+  await assert.rejects(openKnowledge(root, conf))
+})
