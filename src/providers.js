@@ -200,6 +200,7 @@ export function providers({
       )
       let name = '',
         args = '',
+        pending = '',
         length = 0,
         complete = false,
         usage,
@@ -216,16 +217,17 @@ export function providers({
         finish = choice?.finish_reason ?? finish
         const delta = choice?.delta
         for (const call of delta?.tool_calls ?? []) {
-          if (length || call.index !== 0 || !canSearch) throw Error('Unexpected tool')
+          if (call.index !== 0 || !canSearch) throw Error('Unexpected tool')
           name += call.function?.name ?? ''
           args += call.function?.arguments ?? ''
           if (args.length + name.length > 2000) throw Error('Tool budget')
         }
         if (delta?.content) {
           length += delta.content.length
-          if (name || args || length > 8000 || typeof delta.content !== 'string')
-            throw Error('Unexpected output')
-          output(delta.content)
+          if (length > 8000 || typeof delta.content !== 'string') throw Error('Unexpected output')
+          // A provider can send prose before a tool call. Keep that draft out of the public stream.
+          if (canSearch) pending += delta.content
+          else output(delta.content)
         }
       }
       if (!complete || !['stop', 'tool_calls'].includes(finish)) throw Error('Incomplete answer')
@@ -235,7 +237,8 @@ export function providers({
         if (!query || typeof query !== 'string') throw Error('Invalid query')
         return { query }
       }
-      if (!length || finish !== 'stop') throw Error('No answer')
+      if (name || args || !length || finish !== 'stop') throw Error('No answer')
+      if (pending) output(pending)
     },
   }
 }

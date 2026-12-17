@@ -62,7 +62,7 @@ The browser sends a message to a same-origin portfolio proxy. The proxy supplies
 
 - `GET /api/health` reports readiness without exposing data.
 - `POST /api/agent-chat` accepts JSON with a non-empty `message` up to 4,000 characters and optional opaque `sessionId` of 16–128 URL-safe characters. Authenticate with the server-only `x-backend-api-secret` header.
-- Responses use JSON before streaming. Event streams contain `status`, `delta` with a `text` field, and a final `done` or `error`. Clients must handle an interrupted stream.
+- Responses use JSON before streaming. Event streams contain `status`, `delta` with a `text` field, and a final `done` or `error`. When a model can still request a search, the server holds its draft until the model chooses an answer or a tool. Direct answers with sufficient evidence and answers following a tool call stream as they arrive. Clients must handle an interrupted stream.
 
 ## Evaluation status
 

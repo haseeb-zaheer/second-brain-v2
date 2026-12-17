@@ -47,7 +47,12 @@ export async function runAgent({
     })
     .addNode('answer', async (state) => {
       signal.throwIfAborted()
-      const canSearch = state.searches < 2 && !state.next?.startsWith('retry')
+      // Once a focused lookup and search both return evidence, stream directly.
+      const needsResearch =
+        !state.facts.length ||
+        !state.evidence.length ||
+        /\b(compare|contrast|across|differences?)\b/i.test(question)
+      const canSearch = needsResearch && state.searches < 2 && state.next !== 'retry'
       const result = await provider.reply(state, canSearch, signal, (text) => emit('delta', { text }))
       if (!result?.query) return { next: 'done' }
       if (!canSearch || typeof result.query !== 'string' || !result.query.trim())

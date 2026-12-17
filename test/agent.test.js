@@ -105,7 +105,7 @@ test('at most one tool retry even if model requests more', async (t) => {
       return { query: 'more' }
     },
   })
-  const s = await (await call({ message: 'how does Rain Ledger work?' })).text()
+  const s = await (await call({ message: 'compare Rain Ledger features' })).text()
   assert.equal(attempts, 2)
   assert.match(s, /event: error/)
 })
@@ -186,6 +186,7 @@ test('scope response must match the pinned model, keys and probabilities', () =>
 
 test('provider handles fragmented tool calls, privacy preferences and unavailable embeddings', async () => {
   const frames = [
+    { content: 'I will look this up.' },
     { tool_calls: [{ index: 0, function: { name: 'search_knowledge', arguments: '{"query":' } }] },
     { tool_calls: [{ index: 0, function: { arguments: '"rain"}' } }] },
   ]
@@ -199,7 +200,9 @@ test('provider handles fragmented tool calls, privacy preferences and unavailabl
           .map(
             (delta, i) =>
               'data: ' +
-              JSON.stringify({ choices: [{ delta, finish_reason: i ? 'tool_calls' : null }] }) +
+              JSON.stringify({
+                choices: [{ delta, finish_reason: i === frames.length - 1 ? 'tool_calls' : null }],
+              }) +
               '\r\n\r\n',
           )
           .join('') + 'data: [DONE]\n\n',
@@ -209,4 +212,30 @@ test('provider handles fragmented tool calls, privacy preferences and unavailabl
   const signal = AbortSignal.timeout(5000)
   assert.equal(await provider.embed('question', signal), null)
   assert.deepEqual(await provider.reply({}, true, signal, () => assert.fail()), { query: 'rain' })
+})
+
+test('a tool-eligible answer without a search is released once and a truncated draft is withheld', async () => {
+  for (const finish of ['stop', 'length']) {
+    const output = []
+    const provider = providers({
+      record: () => () => {},
+      request: async () =>
+        new Response(
+          'data: ' +
+            JSON.stringify({
+              choices: [
+                {
+                  delta: { content: 'Rain Ledger' },
+                  finish_reason: finish,
+                },
+              ],
+            }) +
+            '\n\ndata: [DONE]\n\n',
+        ),
+    })
+    const pending = provider.reply({}, true, AbortSignal.timeout(1000), (text) => output.push(text))
+    if (finish === 'stop') await pending
+    else await assert.rejects(pending)
+    assert.deepEqual(output, finish === 'stop' ? ['Rain Ledger'] : [])
+  }
 })
