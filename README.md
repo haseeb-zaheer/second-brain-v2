@@ -32,7 +32,7 @@ flowchart TD
     Agent --> Stream[Stream answer through proxy]
 ```
 
-- **Two read-only tools.** The graph starts with catalogue lookup. The model can request a text search, never a file path, arbitrary query or external URL. Reciprocal rank fusion combines keyword and vector results. If embedding fails, keyword results remain available.
+- **Two read-only tools.** The graph starts with catalogue lookup. A compact overview of approved profile, role and project summaries helps distinguish similar projects that may fall outside the top search results. The model can request a text search, never a file path, arbitrary query or external URL. Reciprocal rank fusion combines keyword and vector results. If embedding fails, keyword results remain available.
 - **Bounded work.** Each allowed turn has at most two generation calls, two searches and a 30-second answering deadline. The scope check is separate. A failed scope check stops the request. Once streaming begins, a failed answer ends in an error event.
 - **Memory.** Store recent accepted or clarification questions and matched catalogue titles under a hashed session key. Ignore browser history for answering. Only approved knowledge supplies facts. Session context expires after eight hours. Hashed visitor counters expire after a day. Use a single service instance with a persistent volume.
 - **Limits.** In normal mode a visitor gets up to 10 requests per minute and 50 per day. The entire preview has a persistent request allowance, initially 30 turns, including unsuccessful attempts after admission. A new deployment reuses that counter. It is deliberately unsuitable as an unlimited production allowance.

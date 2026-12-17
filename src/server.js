@@ -28,7 +28,13 @@ const server = createChatServer({
   knowledge,
   usageDir: process.env.RAG_USAGE_DIR,
   makeProvider: (record) =>
-    providers({ openRouterKey, jevKey, record, capped: process.env.CHAT_ROUTE === 'capped' }),
+    providers({
+      openRouterKey,
+      jevKey,
+      record,
+      catalogue: knowledge.catalogue,
+      capped: process.env.CHAT_ROUTE === 'capped',
+    }),
 })
 server.listen(Number(process.env.PORT || 3103), process.env.RAILWAY_SERVICE_ID ? '0.0.0.0' : '127.0.0.1')
 process.once('SIGTERM', () => server.close(() => store.close()))

@@ -28,6 +28,10 @@ export function publicFacts(facts, manifest) {
       !provenance.every((p) => p.visibility === 'public' && e.source_paths.includes(p.source_path)) ||
       !e.source_paths.every((path) => path && provenance.some((p) => p.source_path === path)) ||
       !list(e.technologies) ||
+      !list(e.capabilities ?? []) ||
+      ![e.public_safe_summary, e.project_type, e.role, e.evidence_level, e.entity_type].every(
+        (v) => v == null || typeof v === 'string',
+      ) ||
       !list(e.aliases ?? [])
     )
       throw Error('Invalid public record')
@@ -44,6 +48,18 @@ export function publicFacts(facts, manifest) {
       capabilities: e.capabilities,
     }
   })
+}
+
+// The corpus is small. Keep summary coverage when a top-k ranking favours similar project names.
+export function catalogue(records) {
+  const entries = []
+  for (const kind of ['profile', 'experience', 'project']) {
+    for (const r of records.filter((r) => r.kind === kind && r.summary)) {
+      const item = { kind, title: r.title, summary: r.summary }
+      if (Buffer.byteLength(JSON.stringify([...entries, item])) <= 5500) entries.push(item)
+    }
+  }
+  return entries
 }
 
 export function lookup(records, question) {
@@ -142,6 +158,7 @@ export async function openKnowledge(root, expected) {
     throw Error('Invalid index contents')
   return {
     count: rows.length,
+    catalogue: catalogue(records),
     focus: (text) => projectFocus(records, text),
     facts: (question) => lookup(records, question),
     async search(question, embed) {

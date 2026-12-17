@@ -41,7 +41,31 @@ export function validateScope(raw) {
   return answer.choice
 }
 
-export function providers({ openRouterKey, jevKey, record, request = fetch, capped = false }) {
+export function answerContext({ question, history = [], facts = [], evidence = [] }, catalogue) {
+  const context = {
+    recentQuestions: [...history],
+    catalogue: [...catalogue],
+    facts: [...facts],
+    evidence: [...evidence],
+    question,
+  }
+  const tooLarge = () => Buffer.byteLength(JSON.stringify(context)) > 21200
+  while (tooLarge() && context.evidence.length > 1) context.evidence.pop()
+  while (tooLarge() && context.facts.length > 1) context.facts.pop()
+  while (tooLarge() && context.recentQuestions.length) context.recentQuestions.shift()
+  while (tooLarge() && context.catalogue.length) context.catalogue.pop()
+  if (tooLarge()) throw Error('Request too large for a grounded response')
+  return context
+}
+
+export function providers({
+  openRouterKey,
+  jevKey,
+  record,
+  request = fetch,
+  capped = false,
+  catalogue = [],
+}) {
   const chat = capped ? cappedModel : freeModel
   const post = async (stage, route, body, signal) => {
     const scopeCheck = stage === 'scope'
@@ -129,8 +153,8 @@ export function providers({ openRouterKey, jevKey, record, request = fetch, capp
         return null // lexical search survives an unavailable free embedding model
       }
     },
-    async reply({ question, history, facts, evidence }, canSearch, signal, output) {
-      const context = { recentQuestions: history, facts, evidence, question }
+    async reply(state, canSearch, signal, output) {
+      const context = answerContext(state, catalogue)
       const tools = [
         {
           type: 'function',
@@ -163,7 +187,12 @@ export function providers({ openRouterKey, jevKey, record, request = fetch, capp
           reasoning: { enabled: false },
           ...(canSearch ? { tools, parallel_tool_calls: false } : {}),
           messages: [
-            { role: 'system', content: instructions },
+            {
+              role: 'system',
+              content:
+                instructions +
+                ' Use the catalogue to distinguish related projects. For a list, check each item against the requested category. Never substitute a related workflow or count separate deployments as separate projects. Use profile and experience records for role titles.',
+            },
             { role: 'user', content: JSON.stringify(context) },
           ],
         },

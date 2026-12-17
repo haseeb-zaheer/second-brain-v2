@@ -4,9 +4,32 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connect, Index } from '@lancedb/lancedb'
-import { openKnowledge, projectFocus } from '../src/knowledge.js'
+import { openKnowledge, projectFocus, catalogue } from '../src/knowledge.js'
+import { answerContext } from '../src/providers.js'
 import { project } from '../examples/fixture.js'
 import { createStore } from '../src/store.js'
+
+test('general questions retain the verified overview even if search ranked another project first', () => {
+  const other = {
+    kind: 'project',
+    title: 'Cloud Diary',
+    summary: 'A separate weather journal.',
+    source_path: 'private',
+  }
+  const profile = { kind: 'profile', title: 'About', summary: 'A volunteer teacher.' }
+  const list = catalogue([other, project, profile])
+  assert.deepEqual(
+    list.map((r) => r.title),
+    ['About', 'Cloud Diary', 'Rain Ledger'],
+  )
+  assert.doesNotMatch(JSON.stringify(list), /private/)
+  const evidence = Array.from({ length: 8 }, () => ({ excerpt: 'x'.repeat(4000) }))
+  const context = answerContext({ question: 'What did you build?', facts: [other], evidence }, list)
+  assert.equal(evidence.length, 8)
+  assert.ok(context.evidence.length < 8)
+  assert.deepEqual(context.catalogue, list)
+  assert.ok(Buffer.byteLength(JSON.stringify(context)) <= 21200)
+})
 
 test('catalogue focus excludes model inventions and expires with the guest session', () => {
   let now = 1
